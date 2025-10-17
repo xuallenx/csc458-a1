@@ -69,6 +69,16 @@ int sr_read_from_server(struct sr_instance *);
 void sr_init(struct sr_instance *);
 void sr_handlepacket(struct sr_instance *, uint8_t *, unsigned int, char *);
 
+/* helpers used to implement the handlepacket function below*/
+ /* final version*/
+void arp_reply_handler(struct sr_instance *sr, uint8_t *packet, unsigned int len);
+void arp_request_handler(struct sr_instance *sr, uint8_t *packet, unsigned int len);
+void send_icmp_echo_response(struct sr_instance *sr, uint8_t *packet, unsigned int len, char *interface);
+void send_icmp_error_response(struct sr_instance *sr, uint8_t *packet, unsigned int len, char *interface, uint8_t type, uint8_t code);
+struct sr_rt* longest_prefix_match(struct sr_instance *sr, uint32_t ip_dst);
+void forwarding_logic(struct sr_instance *sr, uint8_t *packet, unsigned int len, char *interface);
+int my_ip(struct sr_instance *sr, uint32_t ip);
+
 /* -- sr_if.c -- */
 void sr_add_interface(struct sr_instance *, const char *);
 void sr_set_ether_ip(struct sr_instance *, uint32_t);

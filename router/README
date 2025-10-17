@@ -1,0 +1,10 @@
+Name: Allen Xu
+Student Number: 1008265707
+UTORID: xuallen4
+
+Date: Friday October 17th, 2025
+
+
+SIMPLE ROUTER (README)
+Implementing a simple IPV4 Router with a static routing table. The router receives raw ethernet frames and processes the packets 
+like a real router. The frames are forwared to the appropraite outgoing interface.

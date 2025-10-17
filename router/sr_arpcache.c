@@ -13,12 +13,106 @@
 #include "sr_protocol.h"
 #include "sr_router.h"
 
+/*implicit function definition */
+void handle_arpreq(struct sr_instance *sr, struct sr_arpreq *request);
+
 /*
   This function gets called every second. For each request sent out, we keep
   checking whether we should resend an request or destroy the arp request.
   See the comments in the header file for an idea of what it should look like.
 */
-void sr_arpcache_sweepreqs(struct sr_instance *sr) { /* Fill this in */ }
+void sr_arpcache_sweepreqs(struct sr_instance *sr) { /* Fill this in */ 
+   /* final version*/
+  struct sr_arpcache *cache = &(sr->cache);
+  struct sr_arpreq *request;
+  struct sr_arpreq *next;
+
+  for (request = cache->requests; request != NULL; request = next) {
+    next = request->next;
+    handle_arpreq(sr, request);
+  }
+}
+
+void handle_arpreq(struct sr_instance *sr, struct sr_arpreq *request)
+{
+  time_t now = time(NULL);
+
+  if (difftime(now, request->sent) > 1.0) {
+
+    /* give up on trying to resend because max (5) tries exceeded */
+    if(request->times_sent >= 5) {
+      /* send icmp host unreachable towards source address to all packets waiting on request */
+      struct sr_packet* queued_packets;
+      for (queued_packets = request->packets; queued_packets != NULL; queued_packets = queued_packets->next) {
+
+        struct sr_if* interface = sr_get_interface(sr, queued_packets->iface);
+        if (interface != NULL) {
+          /* send icmp host unreachable */
+          send_icmp_error_response(sr, queued_packets->buf, queued_packets->len, interface->name, 3, 1);
+        } else {
+          printf("*** no interface found trying to send icmp host unreachable\n");
+        }
+      }
+      sr_arpreq_destroy(&sr->cache, request);
+      return;
+
+    /* attempt to try and resend the arp request */
+    } else {
+      /* check to make sure packets is not null and outgoing interface is not null */
+      if(request->packets == NULL || request->packets->iface == NULL) {
+        printf("*** no packets or iface found in the request\n");
+        sr_arpreq_destroy(&sr->cache, request);
+        return;
+      }
+      /* find the interface (from first in queue) to send the arp request on */
+      struct sr_if *interface = sr_get_interface(sr, request->packets->iface);
+      if (interface != NULL) {
+        /* interface found so we can send arp request here */
+        unsigned int arp_request_len = sizeof(sr_ethernet_hdr_t) + sizeof(sr_arp_hdr_t);
+        uint8_t *arp_request = (uint8_t *)malloc(arp_request_len);
+        if (!arp_request) {   
+          printf("*** Failed to allocate memory for request\n");
+          sr_arpreq_destroy(&sr->cache, request);
+          return;
+        }
+        sr_ethernet_hdr_t* eth_hdr = (sr_ethernet_hdr_t*)arp_request;
+        sr_arp_hdr_t* arp_hdr = (sr_arp_hdr_t*)(arp_request + sizeof(sr_ethernet_hdr_t)); 
+
+        /* populate the ethernet header */
+        memset(eth_hdr->ether_dhost, 0xff, ETHER_ADDR_LEN);
+        memcpy(eth_hdr->ether_shost, interface->addr, ETHER_ADDR_LEN);
+        eth_hdr->ether_type = htons(ethertype_arp);
+
+        /* populate the arp header */
+        arp_hdr->ar_hrd = htons(arp_hrd_ethernet);
+        arp_hdr->ar_pro = htons(ethertype_ip);
+        arp_hdr->ar_hln = ETHER_ADDR_LEN;
+        arp_hdr->ar_pln = 4;
+        arp_hdr->ar_op = htons(arp_op_request); 
+
+        memcpy(arp_hdr->ar_sha, interface->addr, ETHER_ADDR_LEN);
+        arp_hdr->ar_sip = interface->ip;
+        /*dont currently know ar_tha so keep as all zeroes*/
+        memset(arp_hdr->ar_tha, 0x00, ETHER_ADDR_LEN);
+        arp_hdr->ar_tip = request->ip;  
+
+        /* send the packet and free the memory we allocated for the request */
+        sr_send_packet(sr, arp_request, arp_request_len, interface->name);
+        free(arp_request);
+
+        /* update the request's sent time and times sent */
+        request->sent = now;
+        request->times_sent++;
+
+      } else {
+        /* interface not found so we just destroy the request */
+        printf("*** no interface found trying to send arp request\n");
+        sr_arpreq_destroy(&sr->cache, request);
+        return;
+      }
+    }
+  } 
+}
 
 /* You should not need to touch the rest of this code. */
 
